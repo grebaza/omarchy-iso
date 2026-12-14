@@ -900,6 +900,19 @@ render_firmware_notice() {
   echo
 }
 
+confirm_bitlocker_free_space() {
+  local bl_part bitlocker_choice
+  bl_part=$(detect_bitlocker || true)
+  [[ -n "$bl_part" ]] || return 0
+
+  say --foreground 1 "$(t bitlocker.found "$bl_part")"
+  say "$(t bitlocker.freeSpace.hint)"
+  say "$(t bitlocker.freeSpace.recovery)"
+  bitlocker_choice=$(gum choose --header "$(t bitlocker.freeSpace.prompt)" \
+    "$(t common.back)" "$(t bitlocker.freeSpace.continue)") || return 1
+  [[ "$bitlocker_choice" == "$(t bitlocker.freeSpace.continue)" ]]
+}
+
 # Look for an existing Windows ESP (FAT partition containing EFI/Microsoft) on $disk.
 detect_windows_esp() {
   local p tmp_mp
@@ -1076,19 +1089,7 @@ confirm_install() {
 # to fall back to the install-mode picker.
 run_partition_decide() {
   step "$(t bitlocker.checking "$disk")"
-  local bl_part
-  bl_part=$(detect_bitlocker || true)
-  if [[ -n "$bl_part" ]]; then
-    say --foreground 1 "$(t bitlocker.found "$bl_part")"
-    say "$(t bitlocker.hint)"
-    say "$(t bitlocker.suspend)"
-    echo
-    # Back to the mode picker rather than out of the installer: the free-space
-    # install is the default on a disk with partitions, so Enter lands here.
-    gum confirm --affirmative "$(t common.back)" --negative "$(t bitlocker.quit)" "$(t space.prompt)" ||
-      abort "$(t bitlocker.abort)"
-    return 1
-  fi
+  confirm_bitlocker_free_space || return 1
 
   # Omarchy always creates a boot partition of its own in free space: the
   # typical 100-260MiB Windows ESP is far too small for our Unified Kernel
