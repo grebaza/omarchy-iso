@@ -1,0 +1,63 @@
+name: Build x86_64 ISO
+
+on:
+  push:
+    tags:
+      - 'build-iso-x86_64-*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Stable x86_64 ISO
+    runs-on: namespace-profile-linux-amd64-16x32
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Check runner and disk space
+        run: |
+          set -euo pipefail
+          [[ $(uname -m) == x86_64 ]]
+          docker version
+          df -h /
+          avail_gb=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+          [[ $avail_gb -ge 40 ]] || { echo "Only ${avail_gb} GB free; this ISO build needs about 40 GB." >&2; exit 1; }
+
+      - name: Test BitLocker confirmation
+        run: bash test/unit/bitlocker-confirm-test.sh
+
+      - name: Build stable x86_64 ISO
+        run: ./bin/omarchy-iso-make --arch x86_64 --no-cache --no-boot-offer
+
+      - name: Create checksum and build info
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          isos=(release/*.iso)
+          [[ ${#isos[@]} -eq 1 ]] || { echo "Expected one ISO, found ${#isos[@]}" >&2; exit 1; }
+          iso=${isos[0]}
+          sha_line=$(cd release && sha256sum "${iso##*/}")
+          printf '%s\n' "$sha_line" > "$iso.sha256"
+          sha=${sha_line%% *}
+          {
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'channel=stable\narch=x86_64\n'
+            printf 'sha256=%s\n' "$sha"
+          } > "$iso.buildinfo"
+
+      - name: Upload ISO artifact to this fork's workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: omarchy-x86_64-stable-${{ github.sha }}
+          path: |
+            release/*.iso
+            release/*.iso.sha256
+            release/*.iso.buildinfo
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
