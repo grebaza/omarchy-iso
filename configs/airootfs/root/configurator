@@ -1121,24 +1121,25 @@ confirm_install() {
   esac
 }
 
+confirm_bitlocker_free_space() {
+  local bl_part bitlocker_choice
+  bl_part=$(detect_bitlocker || true)
+  [[ -n "$bl_part" ]] || return 0
+
+  say --foreground 1 "$(t bitlocker.found "$bl_part")"
+  say "$(t bitlocker.freeSpace.hint)"
+  say "$(t bitlocker.freeSpace.recovery)"
+  bitlocker_choice=$(gum choose --header "$(t bitlocker.freeSpace.prompt)" \
+    "$(t common.back)" "$(t bitlocker.freeSpace.continue)") || return 1
+  [[ "$bitlocker_choice" == "$(t bitlocker.freeSpace.continue)" ]]
+}
+
 # Plan half of the free-space install: checks, free-space analysis, and the
 # install confirm. Sets the globals write_free_space_config needs. Returns 1
 # to fall back to the install-mode picker.
 run_partition_decide() {
   step "$(t bitlocker.checking "$disk")"
-  local bl_part
-  bl_part=$(detect_bitlocker || true)
-  if [[ -n "$bl_part" ]]; then
-    say --foreground 1 "$(t bitlocker.found "$bl_part")"
-    say "$(t bitlocker.hint)"
-    say "$(t bitlocker.suspend)"
-    echo
-    # Back to the mode picker rather than out of the installer: the free-space
-    # install is the default on a disk with partitions, so Enter lands here.
-    gum confirm --affirmative "$(t common.back)" --negative "$(t bitlocker.quit)" "$(t space.prompt)" ||
-      abort "$(t bitlocker.abort)"
-    return 1
-  fi
+  confirm_bitlocker_free_space || return 1
 
   # Omarchy always creates a boot partition of its own in free space: the
   # typical 100-260MiB Windows ESP is far too small for our Unified Kernel
